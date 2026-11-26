@@ -97,6 +97,7 @@ pub struct RackView {
     art: ArtCache,
     /// The audio inputs as of the last time a list of them was opened.
     audio_inputs: Vec<InputDevice>,
+    video_inputs: Vec<dov_io::camera::CaptureDevice>,
     /// A Movie module whose file chooser was asked for. The chooser is
     /// modal, so the app opens it between frames.
     pub choose_movie: Option<ModuleId>,
@@ -116,6 +117,7 @@ impl Default for RackView {
             to_global: TSTransform::IDENTITY,
             art: ArtCache::default(),
             audio_inputs: Vec::new(),
+            video_inputs: Vec::new(),
             choose_movie: None,
             editor: None,
         }
@@ -747,22 +749,42 @@ impl RackView {
             Sense::click(),
         );
         if response.clicked() && p.live.is_some() {
-            self.audio_inputs = dov_io::audio::input_devices();
+            if p.live == Some(Live::VideoInputs) {
+                self.video_inputs = dov_io::camera::devices();
+            } else {
+                self.audio_inputs = dov_io::audio::input_devices();
+            }
         }
         let v = ctx.params.get(param).round().max(0.0) as usize;
-        let name = p.option_name(v).unwrap_or_default();
+        let option_name = |i: usize| {
+            if p.live == Some(Live::VideoInputs) {
+                std::borrow::Cow::Owned(
+                    self.video_inputs
+                        .get(i)
+                        .map(|d| format!("{} ({})", d.name, d.id))
+                        .unwrap_or_else(|| format!("Cam {}", i + 1)),
+                )
+            } else {
+                p.option_name(i).unwrap_or_default()
+            }
+        };
+        let name = option_name(v);
         let label = if ctx.labels { p.name } else { "" };
         panel::draw_switch(ctx.painter, cell, label, &name, response.hovered());
 
-        let live = p
-            .live
-            .map_or(0, |list| live_len(list, ctx.params, &self.audio_inputs));
+        let live = p.live.map_or(0, |list| {
+            if list == Live::VideoInputs {
+                self.video_inputs.len()
+            } else {
+                live_len(list, ctx.params, &self.audio_inputs)
+            }
+        });
         let count = options.len() + live;
         let mut picked = None;
         egui::Popup::menu(&response).show(|ui| {
             egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                 for i in 0..count {
-                    let option = p.option_name(i).unwrap_or_default();
+                    let option = option_name(i);
                     if ui.selectable_label(i == v, option.as_ref()).clicked() {
                         picked = Some(i);
                     }
@@ -1000,7 +1022,7 @@ fn jack_of(p: &Placed) -> Option<(Side, usize)> {
 fn live_len(list: Live, params: &ParamBank, audio_inputs: &[InputDevice]) -> usize {
     match list {
         Live::AudioInputs => audio_inputs.len(),
-        Live::MovieFile => 0,
+        Live::MovieFile | Live::VideoInputs => 0,
         Live::AudioChannels => {
             let device = params.text();
             audio_inputs

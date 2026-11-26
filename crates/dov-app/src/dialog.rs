@@ -5,7 +5,9 @@ use std::path::Path;
 
 /// File extensions treated as movies when dropped on the rack. The decoder
 /// has the last word on whether one plays.
-const MOVIE_EXTENSIONS: [&str; 8] = ["mov", "mp4", "m4v", "qt", "3gp", "mts", "m2ts", "avi"];
+const MOVIE_EXTENSIONS: [&str; 13] = [
+    "mov", "mp4", "m4v", "qt", "3gp", "mts", "m2ts", "avi", "mkv", "webm", "ogv", "mpeg", "mpg",
+];
 
 pub fn is_movie(path: &Path) -> bool {
     path.extension()
@@ -41,7 +43,18 @@ pub fn choose_movie(current: &str) -> Option<String> {
     Some(panel.URL()?.path()?.to_string())
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+pub fn choose_movie(current: &str) -> Option<String> {
+    let mut dialog = rfd::FileDialog::new()
+        .add_filter("Video", &MOVIE_EXTENSIONS)
+        .add_filter("All files", &["*"]);
+    if let Some(dir) = Path::new(current).parent().filter(|d| d.is_dir()) {
+        dialog = dialog.set_directory(dir);
+    }
+    dialog.pick_file().map(|p| p.to_string_lossy().into_owned())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn choose_movie(_current: &str) -> Option<String> {
     None
 }

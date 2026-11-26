@@ -614,9 +614,21 @@ static CAMERA: ModuleType = ModuleType {
         inputs: &[],
         outputs: &[PortDesc::new("out", "Out", RGB)],
         params: &[
-            ParamDesc::choice("device", "Device", &["Cam 1", "Cam 2", "Cam 3", "Cam 4"]),
+            ParamDesc::choice("device", "Device", &[]).live(Live::VideoInputs),
             ParamDesc::choice("fit", "Fit", &["Fill", "Fit", "Stretch"]),
             ParamDesc::choice("mirror", "Mirror", &["Off", "On"]).default_choice(1),
+            #[cfg(target_os = "linux")]
+            ParamDesc::choice(
+                "capture_size",
+                "Capture",
+                &["Auto", "640×480", "1280×720", "1920×1080"],
+            ),
+            #[cfg(target_os = "linux")]
+            ParamDesc::choice(
+                "capture_rate",
+                "Rate",
+                &["Auto", "25", "30", "50", "60", "29.97", "59.94"],
+            ),
         ],
         screen: true,
         ring: None,

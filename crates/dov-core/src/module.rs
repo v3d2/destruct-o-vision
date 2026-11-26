@@ -122,6 +122,8 @@ pub enum Live {
     /// Audio input devices. On a text field: the text is the chosen
     /// device's name, or empty for the system's default input.
     AudioInputs,
+    /// Video capture devices, indexed in the current device list.
+    VideoInputs,
     /// The input channels of the audio device named in the module's text.
     /// On a choice: one option per channel, numbered from 1.
     AudioChannels,
@@ -213,7 +215,7 @@ impl ParamDesc {
         match (options.get(index), self.live) {
             (Some(o), _) => Some(Cow::Borrowed(*o)),
             (None, Some(Live::AudioChannels)) => Some(Cow::Owned((index - options.len() + 1).to_string())),
-            (None, Some(Live::AudioInputs | Live::MovieFile) | None) => None,
+            (None, Some(Live::AudioInputs | Live::VideoInputs | Live::MovieFile) | None) => None,
         }
     }
 

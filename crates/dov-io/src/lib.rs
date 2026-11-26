@@ -2,6 +2,9 @@
 //! Each source runs on its own thread and hands the engine its latest data
 //! without blocking it.
 
+#[cfg(target_os = "linux")]
+mod linux;
+
 mod access;
 pub mod audio;
 pub mod camera;

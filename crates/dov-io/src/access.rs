@@ -3,6 +3,7 @@
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Device {
+    #[cfg(target_os = "macos")]
     Camera,
     Microphone,
 }
@@ -67,4 +68,15 @@ pub(crate) fn granted(_device: Device) -> bool {
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn authorized(_device: Device) -> bool {
     true
+}
+
+/// Linux grants capture access through device-node ACLs, normally installed
+/// by logind for the active desktop session. Never invoke sudo or change ACLs.
+#[cfg(target_os = "linux")]
+pub(crate) fn capture_device(path: &str) -> Result<(), String> {
+    std::fs::OpenOptions::new().read(true).write(true).open(path).map(|_| ()).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::PermissionDenied {
+            format!("access denied to {path}; check your desktop session's device ACL or video-group membership")
+        } else { format!("{path}: {e}") }
+    })
 }

@@ -1,7 +1,10 @@
 //! Camera capture. A worker thread owns the capture session; frames arrive
-//! as BGRA on a dispatch queue and are copied into a shared slot that the
+//! as BGRA from the native backend and are copied into a shared slot that the
 //! engine polls, so the engine never waits on the camera (or on the
 //! permission dialog).
+
+#[cfg(target_os = "linux")]
+use crate::linux::camera as platform;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
@@ -47,7 +50,14 @@ impl Shared {
     /// Copies `height` rows of `width` BGRA pixels, `stride` bytes apart.
     pub(crate) fn publish(&self, width: u32, height: u32, stride: usize, data: &[u8]) {
         let row = width as usize * 4;
-        if stride < row || data.len() < stride * (height as usize - 1) + row {
+        if width == 0
+            || height == 0
+            || stride < row
+            || stride
+                .checked_mul(height as usize - 1)
+                .and_then(|n| n.checked_add(row))
+                .is_none_or(|n| data.len() < n)
+        {
             return;
         }
         let Ok(mut f) = self.frame.lock() else { return };
@@ -62,28 +72,75 @@ impl Shared {
     }
 }
 
+/// A requested native capture mode. None lets the device negotiate its preferred mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CameraConfig {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// Numerator and denominator, e.g. (30000, 1001).
+    pub framerate: Option<(u32, u32)>,
+}
+
+#[derive(Clone, Debug)]
+pub struct CaptureDevice {
+    pub name: String,
+    /// Stable device path where provided by the OS.
+    pub id: String,
+    /// Native GStreamer caps on Linux, useful for selecting supported modes.
+    pub caps: String,
+}
+
+/// Enumerates on demand; do not call from the rendering loop.
+pub fn devices() -> Vec<CaptureDevice> {
+    #[cfg(target_os = "linux")]
+    {
+        platform::devices()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        platform::devices()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        Vec::new()
+    }
+}
+
 /// A running camera. Dropping it stops capture.
 pub struct CameraSource {
     pub device: usize,
+    pub config: CameraConfig,
     shared: Arc<Shared>,
     stop: Option<mpsc::Sender<()>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl CameraSource {
-    /// Starts capturing from the `device`-th camera (falls back to the default).
+    /// Starts capturing from the `device`-th camera. Linux retries missing
+    /// devices; macOS falls back to its default when the index is unavailable.
     pub fn start(device: usize) -> Self {
+        Self::start_with_config(device, CameraConfig::default())
+    }
+
+    /// Requests a native capture mode on Linux; other platforms use their default mode.
+    pub fn start_with_config(device: usize, config: CameraConfig) -> Self {
         let shared = Arc::new(Shared::default());
         shared.set_status(CameraStatus::Starting);
         let (stop_tx, stop_rx) = mpsc::channel();
         let worker = shared.clone();
         let thread = std::thread::Builder::new()
             .name("dov-camera".into())
-            .spawn(move || platform::run(device, &worker, stop_rx))
+            .spawn(move || {
+                #[cfg(target_os = "linux")]
+                platform::run(device, config, &worker, stop_rx);
+                #[cfg(not(target_os = "linux"))]
+                platform::run(device, &worker, stop_rx);
+            })
             .map_err(|e| shared.set_status(CameraStatus::Failed(e.to_string())))
             .ok();
         Self {
             device,
+            config,
             shared,
             stop: Some(stop_tx),
             thread,
@@ -207,6 +264,23 @@ mod platform {
         }
     }
 
+    pub(super) fn devices() -> Vec<super::CaptureDevice> {
+        autoreleasepool(|_| unsafe {
+            let Some(video) = AVMediaTypeVideo else {
+                return Vec::new();
+            };
+            #[allow(deprecated)]
+            AVCaptureDevice::devicesWithMediaType(video)
+                .iter()
+                .map(|d| super::CaptureDevice {
+                    name: d.localizedName().to_string(),
+                    id: d.uniqueID().to_string(),
+                    caps: String::new(),
+                })
+                .collect()
+        })
+    }
+
     pub(super) fn run(index: usize, shared: &Arc<Shared>, stop: mpsc::Receiver<()>) {
         if !crate::access::authorized(crate::access::Device::Camera) {
             shared.set_status(CameraStatus::Denied);
@@ -284,7 +358,7 @@ mod platform {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod platform {
     use std::sync::{Arc, mpsc};
 
@@ -294,5 +368,28 @@ mod platform {
         shared.set_status(CameraStatus::Failed(
             "camera capture isn't implemented on this platform yet".into(),
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn publish_strips_padding_and_rejects_invalid_buffers() {
+        let shared = Shared::default();
+        shared.publish(1, 2, 8, &[1, 2, 3, 4, 99, 99, 99, 99, 5, 6, 7, 8]);
+        assert_eq!(shared.frame.lock().unwrap().bgra, [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(shared.seq.load(Ordering::Acquire), 1);
+        for (width, height, stride, data) in [
+            (0, 0, 0, &[][..]),
+            (1, 0, 4, &[][..]),
+            (2, 1, 4, &[0; 8][..]),
+            (1, 2, 8, &[0; 11][..]),
+            (1, 3, usize::MAX, &[][..]),
+        ] {
+            shared.publish(width, height, stride, data);
+        }
+        assert_eq!(shared.seq.load(Ordering::Acquire), 1);
     }
 }

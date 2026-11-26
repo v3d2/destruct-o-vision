@@ -28,3 +28,8 @@ libc.workspace = true
 [dev-dependencies]
 env_logger.workspace = true
 png.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gstreamer = { version = "0.24", features = ["v1_22"] }
+gstreamer-app = { version = "0.24", features = ["v1_22"] }
+gstreamer-video = { version = "0.24", features = ["v1_22"] }

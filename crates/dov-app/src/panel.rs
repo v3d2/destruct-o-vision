@@ -357,7 +357,7 @@ pub fn from_norm(p: &ParamDesc, n: f32) -> f32 {
             Curve::Exp if min > 0.0 => min * (max / min).powf(n),
             _ => min + n * (max - min),
         },
-        ParamKind::Choice { options, .. } => (n * (options.len() - 1) as f32).round(),
+        ParamKind::Choice { options, .. } => (n * options.len().saturating_sub(1) as f32).round(),
     }
 }
 

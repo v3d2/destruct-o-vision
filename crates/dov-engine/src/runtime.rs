@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use dov_core::{CompositeOp, Kernel, ModuleId, ParamBank, ParamKind, PortKind, RasterStd};
+use dov_io::camera::CameraConfig;
 use dov_io::{CameraSource, CameraStatus, Frame};
 use dov_modules::{
     Behavior, EXTRA_SLOTS, FieldCtx, FieldIo, ModuleType, Timeline, choice_value, crt, param_value,
@@ -629,7 +630,7 @@ impl Runtime {
         for cam in self.instances.iter().filter_map(|i| i.camera.as_ref()) {
             match cam.source.status() {
                 CameraStatus::Denied => w.push(
-                    "Camera access denied. Allow it in System Settings > Privacy & Security > Camera, \
+                    "Camera access denied. Check camera permissions in your system settings, \
                      then re-add the module."
                         .into(),
                 ),
@@ -1246,12 +1247,44 @@ impl Runtime {
     fn update_camera(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, i: usize) {
         let values = self.input_values(i);
         let inst = &mut self.instances[i];
-        let wanted = choice_value(&inst.ty.desc, &inst.params.snapshot(), &values, 0) as usize;
-        if inst.camera.as_ref().is_none_or(|c| c.source.device != wanted) {
+        let snapshot = inst.params.snapshot();
+        let wanted = choice_value(&inst.ty.desc, &snapshot, &values, 0) as usize;
+        #[cfg(target_os = "linux")]
+        let config = {
+            let size = choice_value(&inst.ty.desc, &snapshot, &values, 3);
+            let rate = choice_value(&inst.ty.desc, &snapshot, &values, 4);
+            let (width, height) = match size {
+                1 => (Some(640), Some(480)),
+                2 => (Some(1280), Some(720)),
+                3 => (Some(1920), Some(1080)),
+                _ => (None, None),
+            };
+            let framerate = match rate {
+                1 => Some((25, 1)),
+                2 => Some((30, 1)),
+                3 => Some((50, 1)),
+                4 => Some((60, 1)),
+                5 => Some((30000, 1001)),
+                6 => Some((60000, 1001)),
+                _ => None,
+            };
+            CameraConfig {
+                width,
+                height,
+                framerate,
+            }
+        };
+        #[cfg(not(target_os = "linux"))]
+        let config = CameraConfig::default();
+        if inst
+            .camera
+            .as_ref()
+            .is_none_or(|c| c.source.device != wanted || c.source.config != config)
+        {
             // Drop the old device first so it's released before the new one opens.
             inst.camera = None;
             inst.camera = Some(CameraState {
-                source: CameraSource::start(wanted),
+                source: CameraSource::start_with_config(wanted, config),
                 seen: 0,
                 frame: None,
             });

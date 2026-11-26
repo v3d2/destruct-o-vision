@@ -1,5 +1,6 @@
 //! Opens a camera, reports its status and frame size, and saves one frame.
 //! Usage: cargo run -p dov-io --example camera_probe -- [device] [out.png]
+//! List native devices and supported modes with --list.
 
 use std::time::{Duration, Instant};
 
@@ -8,7 +9,14 @@ use dov_io::{CameraSource, CameraStatus};
 fn main() {
     env_logger::init();
     let mut args = std::env::args().skip(1);
-    let device = args.next().and_then(|a| a.parse().ok()).unwrap_or(0);
+    let first = args.next();
+    if first.as_deref() == Some("--list") {
+        for (index, device) in dov_io::camera::devices().into_iter().enumerate() {
+            println!("{index}: {} ({})\n  {}", device.name, device.id, device.caps);
+        }
+        return;
+    }
+    let device = first.and_then(|a| a.parse().ok()).unwrap_or(0);
     let out = args.next().unwrap_or_else(|| "captures/camera-probe.png".into());
 
     let camera = CameraSource::start(device);
@@ -20,8 +28,8 @@ fn main() {
             println!("{:>6.2}s  {status:?}", start.elapsed().as_secs_f32());
             last_status = Some(status.clone());
         }
-        if matches!(status, CameraStatus::Denied | CameraStatus::Failed(_)) {
-            std::process::exit(1);
+        if matches!(status, CameraStatus::Denied) {
+            return;
         }
         camera.with_new_frame(&mut seen, |f| {
             frames += 1;
