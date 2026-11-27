@@ -1,6 +1,6 @@
 Unofficial Linux x86-64 build of [Destruct-O-Vision](https://github.com/bradbrok/destruct-o-vision), based on upstream **v@UPSTREAM_VERSION@**. The original application is developed by [bradbrok and upstream contributors](https://github.com/bradbrok/destruct-o-vision/graphs/contributors).
 
-This fork adds Linux support and AppImage packaging. Package version: **@VERSION@**. For the official application and macOS downloads, visit the [upstream repository and releases](https://github.com/bradbrok/destruct-o-vision/releases).
+This fork adds Linux support and AppImage packaging. Package version: **@VERSION@**. For other builds, including macOS, check the [original repository](https://github.com/bradbrok/destruct-o-vision) and its [releases](https://github.com/bradbrok/destruct-o-vision/releases).
 
 ### Requirements
 
