@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Destruct-O-Vision
+Comment=Modular analog video synthesizer
+Exec=destructovision
+Icon=destructovision
+Terminal=false
+Categories=AudioVideo;Video;Graphics;
